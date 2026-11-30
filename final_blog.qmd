@@ -1,0 +1,112 @@
+---
+title: "EDS223 - Portfolio Repository"
+subtitle: "Identifying Ideal Areas for Oyster and Shrimp Development"
+author: Elyse Owen
+date: 11/07/2026
+format:
+  pdf:
+    toc: true
+    number-sections: true
+    colorlinks: true
+---
+
+```{r}
+## Load libraries
+library(sf)          # vector handling
+library(terra)       # raster handling
+library(tidyverse)
+library(tmap)        # map making
+library(elevatr)     # elevation data download
+library(tigris)      # US Census boundary data
+library(viridisLite)
+library(kableExtra) # table formatting
+library(spData) # spatial data
+library(spDataLarge) # spatial data
+library(geodata) # spatial data
+library(stars)
+```
+
+```{r}
+## Load the data
+average_sst_2008 <- rast('data/data/average_annual_sst_2008.tif')
+average_sst_2009 <- rast('data/data/average_annual_sst_2009.tif')
+average_sst_2010 <- rast('data/data/average_annual_sst_2010.tif')
+average_sst_2011 <- rast('data/data/average_annual_sst_2011.tif')
+average_sst_2012 <- rast('data/data/average_annual_sst_2012.tif')
+depth <- rast('data/data/depth.tif')
+regions <- st_read('data/data/wc_regions_clean.shp')
+```
+
+```{r}
+## Stack the average SST rasters together, calculate the mean, convert to from Kelvin to Celcius
+average_sst_stack <- c(average_sst_2008, average_sst_2009, average_sst_2010, average_sst_2011, average_sst_2012)
+mean_sst <- mean(average_sst_stack, na.rm = TRUE)
+average_sst_c <- mean_sst - 273.15
+```
+
+```{r}
+## Crop depth raster to the extent of the SST raster, resample to the depth raster. C
+sst <- ext(-131.9848, -114.9867, 29.99305, 49.98842) 
+depth_cropped <- crop(depth, sst)
+depth_resampl <- terra::resample(depth_cropped, y = average_sst_c, method = "bilinear")
+average_sst_c <- project(average_sst_c, crs(depth_resampl))
+```
+
+```{r}
+## Build function to classify ideal regions for aquaculture
+Species_Regions <- function(minimum_sst,maximum_sst,minimum_depth,maximum_depth,
+species_name) {
+    rcl_temp <- matrix(c(-Inf, minimum_sst, 0, # not suitable
+                    minimum_sst, maximum_sst, 1,  # suitable
+                    maximum_sst, Inf, 0), # not suitable
+                ncol = 3, byrow = TRUE)
+
+    # Apply the matrix to reclassify the raster, making all cells 0 or 1 or 2
+    temp_rcl <- terra::classify(average_sst_c, rcl = rcl_temp)
+
+    # Define a reclassification matrix for temperature
+    rcl_depth <- matrix(c(-Inf, minimum_depth, 0, # not suitable
+                    minimum_depth, maximum_depth, 1,  # suitable
+                    maximum_depth, Inf, 0), # not suitable
+                ncol = 3, byrow = TRUE)
+
+    # Apply the matrix to reclassify the raster, making all cells 0 or 1 or 2
+    depth_rcl <- terra::classify(depth_resampl, rcl = rcl_depth)
+
+    combined <- c(temp_rcl, depth_rcl)
+
+    suitable_zones <- lapp(combined, fun = function(SST,depth) SST * depth)
+
+    regions_rasterise <- rasterize(regions, suitable_zones, field = 'rgn_id')
+
+    suitable_cellsize <- cellSize(suitable_zones, unit = "km", mask = TRUE)
+
+    suitable_zones_mask <- mask(suitable_cellsize, suitable_zones, maskvalues = 0)
+
+    zone <- zonal(suitable_zones_mask, regions_rasterise, fun = "sum", na.rm = TRUE)
+
+    zone_tibble <- as_tibble(zone)
+
+    zone_map <- left_join(regions, zone_tibble, by= 'rgn_id')
+
+    tm_shape(zone_map)+
+  tm_basemap('OpenStreetMap')+
+  tm_fill(
+    fill = 'area', 
+    fill.scale = tm_scale(), 
+    fill.legend = tm_legend(title = 'Suitable Area (km)', 
+    position = tm_pos_out('right')))+
+    tm_title(species_name)+
+    tm_compass(position = c('top', 'right'))
+}
+```
+
+```{r}
+## Run function on shrimp
+Species_Regions(minimum_sst = 6, maximum_sst = 12, minimum_depth = -457, maximum_depth = -36, species_name = 'Suitable Areas for Shrimp Development')
+```
+
+```{r}
+## Run function on oysters
+Species_Regions(minimum_sst = 11, maximum_sst = 30, minimum_depth = -70, maximum_depth = 0, species_name = 'Suitable Areas for Oyster Development')
+```
