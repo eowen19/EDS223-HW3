@@ -9,9 +9,13 @@ format:
     number-sections: true
     colorlinks: true
 ---
+# Introduction
 ## About
 This blog analysis looks at ocean depth and sea surface temperature to calculate the most appropriate zones to cultivate oysters and shrimp. The greater region of study is the Pacifc Coast of the United States, reaching from the Canadian border in the North to the Mexican border in the South. For the shrimp, the most suitable area for cultivation is off the coast of Oregon. For oysters, the most suitable area for cultivation is off the Central Coast of California. 
+Understanding the areas that are most suitable for development is key in understanding how continued species richness can be cultivated, as well as how to best protect species that are threatened, either from predation or exploitation. 
 
+## Load R libraries and datasets
+Before any calculations can be conducted, the libraries necessary for data processing, developing a function, and conducting the data analysis must be loaded. Following the loading of the libraries, the data itself must be loaded. The data for this analysis blog is composed of five rasters that contain average annual sea surface temperature as .tif files for the years 2008 - 2012. Additionally, there is a singular raster contain the depth data for the region, and a singular .shp file that designates the region of study. 
 ```{r}
 ## Load libraries
 library(sf)          # vector handling
@@ -23,9 +27,7 @@ library(spData) # spatial data
 library(spDataLarge) # spatial data
 library(geodata) # spatial data
 library(stars)
-```
 
-```{r}
 ## Load the data
 average_sst_2008 <- rast('data/data/average_annual_sst_2008.tif')
 average_sst_2009 <- rast('data/data/average_annual_sst_2009.tif')
@@ -36,14 +38,14 @@ depth <- rast('data/data/depth.tif')
 regions <- st_read('data/data/wc_regions_clean.shp')
 ```
 
+## Refine data
+After loading in the libraries and the data, the work of refining the data down begins. The first step will be to stack the five rasters of average annual sea surface temperature into one raster, denoted as `average_sst_stack`. This provides an average sea surface temperature raster that we can go on to use in our calculations. We will then use that raster to calculate the mean sea surface temperature, as well as converting the mean sea surface temperature value from Kelvin to Celsius.  
 ```{r}
-## Stack the average SST rasters together, calculate the mean, convert to from Kelvin to Celcius
+## Stack the average SST rasters together, calculate the mean, convert to from Kelvin to Celsius
 average_sst_stack <- c(average_sst_2008, average_sst_2009, average_sst_2010, average_sst_2011, average_sst_2012)
 mean_sst <- mean(average_sst_stack, na.rm = TRUE)
 average_sst_c <- mean_sst - 273.15
-```
 
-```{r}
 ## Crop depth raster to the extent of the SST raster, resample to the depth raster. C
 sst <- ext(-131.9848, -114.9867, 29.99305, 49.98842) 
 depth_cropped <- crop(depth, sst)
@@ -51,8 +53,10 @@ depth_resampl <- terra::resample(depth_cropped, y = average_sst_c, method = "bil
 average_sst_c <- project(average_sst_c, crs(depth_resampl))
 ```
 
+
+
 ```{r}
-## Build function to classify ideal regions for aquaculture
+## Build a function to classify ideal regions for aquaculture
 Species_Regions <- function(minimum_sst,maximum_sst,minimum_depth,maximum_depth,
 species_name) {
     rcl_temp <- matrix(c(-Inf, minimum_sst, 0, # not suitable
@@ -99,6 +103,7 @@ species_name) {
     tm_compass(position = c('top', 'right'))
 }
 ```
+
 ## Final calculations and maps
 To visualise the most suitable regions for shrimp and oyster cultivation, the function `Species_Regions` is run for shrimp and oysters specifically. 
 ```{r}
@@ -110,7 +115,7 @@ Species_Regions(minimum_sst = 11, maximum_sst = 30, minimum_depth = -70, maximum
 
 
 
-### Data Access
+## Data Access
 The data can be accessed at: https://drive.google.com/file/d/1u-iwnPDbe6ZK7wSFVMI-PpCKaRQ3RVmg/view
 The data must be downloaded and unzipped to be used.
 The average annual sea surface temperature data is derived from NOAA's 5km Daily Global Satellite Sea Surface Temperature Anomoly v3.1. The NOAA page can be found here: https://coralreefwatch.noaa.gov/product/5km/index_5km_ssta.php
